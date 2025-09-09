@@ -1,0 +1,57 @@
+name: Build NCNN AAR (with Vulkan)
+
+on:
+  workflow_dispatch:   # run manually
+  push:                # run on pushes to main
+    branches: [ main ]
+
+jobs:
+  build-aar:
+    runs-on: ubuntu-latest
+
+    steps:
+      # 1. Checkout repo
+      - name: Checkout
+        uses: actions/checkout@v3
+
+      # 2. Setup JDK 17 (needed for Gradle/Android build)
+      - name: Setup JDK
+        uses: actions/setup-java@v3
+        with:
+          distribution: temurin
+          java-version: 17
+
+      # 3. Setup Gradle caching
+      - name: Setup Gradle
+        uses: gradle/gradle-build-action@v2
+
+      # 4. Setup Android SDK & NDK
+      - name: Setup Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Install NDK + CMake
+        run: sdkmanager --install "ndk;26.1.10909125" "cmake;3.22.1"
+
+      # 5. Download NCNN Vulkan prebuilt (May 3, 2025 release)
+      - name: Download NCNN Vulkan prebuilt
+        run: |
+          wget https://github.com/Tencent/ncnn/releases/download/20250503/ncnn-20250503-android-vulkan.zip
+          unzip ncnn-20250503-android-vulkan.zip -d ncnn-prebuilt
+
+      # 6. Copy headers & static lib into JNI project
+      - name: Prepare NCNN
+        run: |
+          mkdir -p cpp/include cpp/libs/arm64-v8a
+          cp -r ncnn-prebuilt/include/* cpp/include/
+          cp ncnn-prebuilt/arm64-v8a/libncnn.a cpp/libs/arm64-v8a/
+
+      # 7. Build the AAR with Gradle
+      - name: Build AAR
+        run: ./gradlew assembleRelease
+
+      # 8. Upload AAR artifact
+      - name: Upload AAR
+        uses: actions/upload-artifact@v3
+        with:
+          name: ncnn-aar
+          path: build/outputs/aar/*.aar
